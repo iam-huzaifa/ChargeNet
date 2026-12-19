@@ -1,0 +1,93 @@
+
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { useRouter } from "next/navigation";
+
+export default function LoginPage() {
+  const supabase = createClient();
+  const router = useRouter();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      router.push("/dashboard");
+      router.refresh();
+    }
+
+    setLoading(false);
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+      <form
+        onSubmit={handleLogin}
+        className="w-full max-w-md space-y-5 rounded-xl border bg-white p-8 shadow-sm"
+      >
+        <h1 className="text-3xl font-bold">Welcome Back</h1>
+        <p className="text-gray-500">Login to your ChargeNet account.</p>
+
+        <div>
+          <label className="mb-1 block text-sm font-medium">Email</label>
+          <input
+            required
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full rounded-lg border p-3"
+            placeholder="you@example.com"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-sm font-medium">Password</label>
+          <input
+            required
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded-lg border p-3"
+            placeholder="Your password"
+          />
+        </div>
+
+        {message && (
+          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+            {message}
+          </p>
+        )}
+
+        <button
+          disabled={loading}
+          className="w-full rounded-lg bg-green-700 p-3 font-semibold text-white disabled:opacity-50"
+        >
+          {loading ? "Logging in..." : "Login"}
+        </button>
+
+        <p className="text-center text-sm text-gray-600">
+          Don&apos;t have an account?{" "}
+          <Link href="/signup" className="font-semibold text-green-700">
+            Sign Up
+          </Link>
+        </p>
+      </form>
+    </main>
+  );
+}
