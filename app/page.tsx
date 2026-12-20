@@ -100,13 +100,13 @@ export default function Home() {
           </Link>
           <Link
             href="/book"
-            className="rounded-lg border border-green-700 bg-white px-6 py-3 font-semibold text-green-800 hover:bg-green-50"
+            className="rounded-lg bg-green-700 px-6 py-3 font-semibold text-white hover:bg-green-800"
           >
             Book a Charger
           </Link>
           <Link
             href="/signup"
-            className="rounded-lg px-6 py-3 font-semibold text-gray-700 hover:text-green-800"
+            className="rounded-lg border border-green-700 bg-white px-6 py-3 font-semibold text-green-800 hover:bg-green-50"
           >
             Create account
           </Link>

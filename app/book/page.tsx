@@ -294,7 +294,7 @@ function BookForm() {
               <select
                 value={stationId}
                 onChange={(e) => handleStationChange(Number(e.target.value))}
-                className="w-full rounded-lg border p-3"
+                className="w-full rounded-lg border bg-white p-3 text-gray-900"
                 required
               >
                 <option value="" disabled>
@@ -326,7 +326,7 @@ function BookForm() {
                 <select
                   value={portId}
                   onChange={(e) => setPortId(Number(e.target.value))}
-                  className="w-full rounded-lg border p-3"
+                  className="w-full rounded-lg border bg-white p-3 text-gray-900"
                   required
                 >
                   <option value="" disabled>
@@ -349,7 +349,7 @@ function BookForm() {
                 value={date}
                 min={todayInPKT()}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full rounded-lg border p-3"
+                className="w-full rounded-lg border bg-white p-3 text-gray-900"
                 required
               />
             </div>
@@ -363,7 +363,7 @@ function BookForm() {
                   type="time"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
-                  className="w-full rounded-lg border p-3"
+                  className="w-full rounded-lg border bg-white p-3 text-gray-900"
                   required
                 />
               </div>
@@ -375,7 +375,7 @@ function BookForm() {
                   type="time"
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
-                  className="w-full rounded-lg border p-3"
+                  className="w-full rounded-lg border bg-white p-3 text-gray-900"
                   required
                 />
               </div>

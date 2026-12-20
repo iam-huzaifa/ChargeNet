@@ -60,7 +60,7 @@ export default function SignupPage() {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-lg border p-3"
+            className="w-full rounded-lg border bg-white p-3 text-gray-900"
             placeholder="Your name"
           />
         </div>
@@ -72,7 +72,7 @@ export default function SignupPage() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-lg border p-3"
+            className="w-full rounded-lg border bg-white p-3 text-gray-900"
             placeholder="you@example.com"
           />
         </div>
@@ -85,7 +85,7 @@ export default function SignupPage() {
             minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-lg border p-3"
+            className="w-full rounded-lg border bg-white p-3 text-gray-900"
             placeholder="At least 6 characters"
           />
         </div>
