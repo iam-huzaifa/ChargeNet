@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-const OWNER_COLUMNS = ["customer_id", "user_id", "profile_id"] as const;
-
 async function cancelBooking(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -45,16 +43,10 @@ async function cancelBooking(
       );
     }
 
-    // Ownership is checked against the signed-in user. A booking owned by
-    // someone else is reported as not found so nothing is leaked.
-    const ownerColumn = OWNER_COLUMNS.find(
-      (column) => booking && column in booking
-    );
-    const ownerId = ownerColumn
-      ? (booking as Record<string, unknown>)[ownerColumn]
-      : null;
-
-    if (!booking || ownerId !== user.id) {
+    // Ownership is checked against the signed-in user (bookings.user_id
+    // is the verified owner column). A booking owned by someone else is
+    // reported as not found so nothing is leaked.
+    if (!booking || booking.user_id !== user.id) {
       return NextResponse.json(
         { success: false, error: "Booking not found." },
         { status: 404 }
@@ -84,7 +76,7 @@ async function cancelBooking(
       .from("bookings")
       .update({ status: "cancelled" })
       .eq("id", bookingId)
-      .eq(ownerColumn as string, user.id)
+      .eq("user_id", user.id)
       .select("id, status")
       .maybeSingle();
 

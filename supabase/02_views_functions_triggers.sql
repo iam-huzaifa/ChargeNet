@@ -12,8 +12,10 @@
 --   5. updated_at trigger (only if the column exists)
 --   6. RLS owner policies (only if RLS is already enabled)
 --
--- The bookings owner column is detected automatically
--- (customer_id, user_id or profile_id) wherever it is needed.
+-- The bookings owner column is user_id (verified against the
+-- live Supabase schema on 20 December 2026). Run
+-- 00_profile_trigger.sql before this file so every customer
+-- has a profiles row for the bookings.user_id foreign key.
 -- ============================================================
 
 -- 1. Station availability -------------------------------------
@@ -66,80 +68,56 @@ join cities c on c.id = s.city_id;
 -- 3. cancel_booking ---------------------------------------------
 -- Cancels one booking of the logged-in customer.
 -- Rules: the caller must be logged in, the booking must belong
--- to the caller, it must not already be cancelled or completed,
--- and its start time must be in the future. The row is kept
--- with status 'cancelled'; it is never deleted.
+-- to the caller (bookings.user_id = auth.uid()), it must not
+-- already be cancelled or completed, and its start time must
+-- be in the future. The row is kept with status 'cancelled';
+-- it is never deleted.
 -- The function is SECURITY INVOKER (the default), so Row Level
--- Security also applies. The application API performs the same
--- checks before updating.
-do $$
+-- Security also applies: the bookings UPDATE policy in
+-- section 6 below is what lets the owner update their row.
+-- The application API performs the same checks before updating.
+create or replace function cancel_booking(p_booking_id bigint)
+returns text
+language plpgsql
+as $$
 declare
-  v_owner text;
+  v_status text;
+  v_start timestamptz;
+  v_owner uuid;
 begin
-  select column_name into v_owner
-  from information_schema.columns
-  where table_schema = 'public'
-    and table_name = 'bookings'
-    and column_name in ('customer_id', 'user_id', 'profile_id')
-  order by case column_name
-             when 'customer_id' then 1
-             when 'user_id' then 2
-             else 3
-           end
-  limit 1;
-
-  if v_owner is null then
-    raise notice 'cancel_booking not created: no owner column found on bookings. Check the bookings table and adapt the function.';
-    return;
+  if auth.uid() is null then
+    raise exception 'unauthenticated: a logged-in customer is required';
   end if;
 
-  execute format($fn$
-    create or replace function cancel_booking(p_booking_id bigint)
-    returns text
-    language plpgsql
-    as $body$
-    declare
-      v_status text;
-      v_start timestamptz;
-      v_owner_value uuid;
-    begin
-      if auth.uid() is null then
-        raise exception 'unauthenticated: a logged-in customer is required';
-      end if;
+  select status, start_time, user_id
+    into v_status, v_start, v_owner
+    from bookings
+   where id = p_booking_id;
 
-      select status, start_time, %I
-        into v_status, v_start, v_owner_value
-        from bookings
-       where id = p_booking_id;
+  if not found then
+    raise exception 'booking % not found', p_booking_id;
+  end if;
 
-      if not found then
-        raise exception 'booking %% not found', p_booking_id;
-      end if;
+  if v_owner is distinct from auth.uid() then
+    raise exception 'booking % does not belong to this customer', p_booking_id;
+  end if;
 
-      if v_owner_value is distinct from auth.uid() then
-        raise exception 'booking %% does not belong to this customer', p_booking_id;
-      end if;
+  if v_status in ('cancelled', 'completed') then
+    raise exception 'booking % is already % and cannot be cancelled', p_booking_id, v_status;
+  end if;
 
-      if v_status in ('cancelled', 'completed') then
-        raise exception 'booking %% is already %% and cannot be cancelled', p_booking_id, v_status;
-      end if;
+  if v_start <= now() then
+    raise exception 'booking % has already started and cannot be cancelled', p_booking_id;
+  end if;
 
-      if v_start <= now() then
-        raise exception 'booking %% has already started and cannot be cancelled', p_booking_id;
-      end if;
+  update bookings
+     set status = 'cancelled'
+   where id = p_booking_id
+     and user_id = auth.uid();
 
-      update bookings
-         set status = 'cancelled'
-       where id = p_booking_id
-         and %I = auth.uid();
-
-      return 'cancelled';
-    end;
-    $body$;
-  $fn$, v_owner, v_owner);
-
-  raise notice 'cancel_booking created using owner column %', v_owner;
-end $$;
+  return 'cancelled';
+end;
+$$;
 
 -- 4. Booking audit ----------------------------------------------
 -- Every insert and every status change is recorded, so the
@@ -155,9 +133,14 @@ create table if not exists booking_audit (
 create index if not exists idx_booking_audit_booking
   on booking_audit (booking_id, changed_at);
 
+-- SECURITY DEFINER so the audit insert works no matter which
+-- role changed the booking (a logged-in customer cancelling
+-- their booking has no direct rights on booking_audit).
 create or replace function log_booking_status_change()
 returns trigger
 language plpgsql
+security definer
+set search_path = public
 as $$
 begin
   if tg_op = 'INSERT' then
@@ -175,6 +158,20 @@ drop trigger if exists trg_booking_audit on bookings;
 create trigger trg_booking_audit
 after insert or update of status on bookings
 for each row execute function log_booking_status_change();
+
+-- Customers may read the audit history of their own bookings.
+-- Inserts happen only through the SECURITY DEFINER trigger
+-- function above.
+grant select, insert on booking_audit to authenticated;
+alter table booking_audit enable row level security;
+drop policy if exists "Users can view their own booking audit" on booking_audit;
+create policy "Users can view their own booking audit"
+  on booking_audit for select to authenticated
+  using (exists (
+    select 1 from bookings b
+    where b.id = booking_audit.booking_id
+      and b.user_id = auth.uid()
+  ));
 
 -- 5. updated_at trigger (only if the column exists) -------------
 do $$
@@ -206,73 +203,50 @@ begin
 end $$;
 
 -- 6. RLS owner policies ------------------------------------------
--- IMPORTANT: read this before running.
--- These policies are created ONLY for tables where Row Level
--- Security is already enabled, and only if a policy with the
--- same name does not already exist. Check your existing
--- policies first (Authentication > Policies, or pg_policies).
--- If RLS is disabled on bookings, enable it deliberately and
--- then re-run this section:
---   alter table bookings enable row level security;
+-- Verified live state (20 December 2026): Row Level Security
+-- is enabled on every public table. bookings already has the
+-- SELECT policy "Users can view their own bookings"
+-- (auth.uid() = user_id), but it has NO update policy, so
+-- cancelling a booking through the API would update 0 rows.
+-- This section adds the missing UPDATE policy and re-creates
+-- the SELECT policy with the same name and rule, so running
+-- the file again is safe (drop policy if exists + create).
+--
+-- No INSERT policy is needed for bookings: the
+-- create_booking() function is SECURITY DEFINER and inserts
+-- the row itself after checking auth.uid().
 --
 -- Policy plan:
---   bookings: a customer can select, insert and update only
---             their own rows (owner column = auth.uid()).
+--   bookings: a customer can select and update only their
+--             own rows (user_id = auth.uid()).
 --   cities, charging_stations, charging_ports, tariffs:
 --             everyone can read (the station list is public);
 --             writes stay with the service role / dashboard.
 do $$
 declare
-  v_owner text;
   v_rls boolean;
 begin
-  select column_name into v_owner
-  from information_schema.columns
-  where table_schema = 'public'
-    and table_name = 'bookings'
-    and column_name in ('customer_id', 'user_id', 'profile_id')
-  order by case column_name
-             when 'customer_id' then 1
-             when 'user_id' then 2
-             else 3
-           end
-  limit 1;
-
   select rowsecurity into v_rls
   from pg_tables
   where schemaname = 'public' and tablename = 'bookings';
 
-  if v_owner is null then
-    raise notice 'RLS policies skipped: no owner column found on bookings';
-  elsif not coalesce(v_rls, false) then
-    raise notice 'RLS policies skipped: RLS is not enabled on bookings. Enable it deliberately, then re-run this section.';
-  else
-    if not exists (select 1 from pg_policies
-                   where schemaname = 'public' and tablename = 'bookings'
-                     and policyname = 'bookings_select_own') then
-      execute format(
-        'create policy bookings_select_own on bookings for select to authenticated using (%I = auth.uid())',
-        v_owner);
-    end if;
-
-    if not exists (select 1 from pg_policies
-                   where schemaname = 'public' and tablename = 'bookings'
-                     and policyname = 'bookings_insert_own') then
-      execute format(
-        'create policy bookings_insert_own on bookings for insert to authenticated with check (%I = auth.uid())',
-        v_owner);
-    end if;
-
-    if not exists (select 1 from pg_policies
-                   where schemaname = 'public' and tablename = 'bookings'
-                     and policyname = 'bookings_update_own') then
-      execute format(
-        'create policy bookings_update_own on bookings for update to authenticated using (%I = auth.uid()) with check (%I = auth.uid())',
-        v_owner, v_owner);
-    end if;
-
-    raise notice 'Owner policies ensured on bookings using column %', v_owner;
+  if not coalesce(v_rls, false) then
+    raise notice 'RLS policies skipped: RLS is not enabled on bookings. Enable it deliberately (alter table bookings enable row level security;), then re-run this section.';
+    return;
   end if;
+
+  drop policy if exists "Users can view their own bookings" on bookings;
+  create policy "Users can view their own bookings"
+    on bookings for select to authenticated
+    using (auth.uid() = user_id);
+
+  drop policy if exists "Users can update their own bookings" on bookings;
+  create policy "Users can update their own bookings"
+    on bookings for update to authenticated
+    using (auth.uid() = user_id)
+    with check (auth.uid() = user_id);
+
+  raise notice 'Owner SELECT and UPDATE policies ensured on bookings (user_id = auth.uid())';
 end $$;
 
 -- Public read policies for the station catalogue tables,

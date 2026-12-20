@@ -1,25 +1,9 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-
-// The bookings table links each booking to its owner. The owner column is
-// resolved at runtime so the API keeps working with the live schema.
-const OWNER_COLUMNS = ["customer_id", "user_id", "profile_id"] as const;
+import { ensureProfile } from "@/lib/supabase/ensure-profile";
 
 type BookingRow = Record<string, unknown>;
-
-function isMissingColumnError(
-  error: { code?: string; message?: string } | null,
-  column: string
-): boolean {
-  if (!error) return false;
-  const message = (error.message ?? "").toLowerCase();
-  return (
-    error.code === "42703" ||
-    message.includes(column.toLowerCase()) ||
-    message.includes("does not exist")
-  );
-}
 
 function firstObject(value: unknown): Record<string, unknown> | null {
   if (Array.isArray(value)) {
@@ -66,86 +50,70 @@ export async function GET() {
       );
     }
 
-    let lastError: { code?: string; message?: string } | null = null;
+    // bookings.user_id is the verified owner column. Only the signed-in
+    // customer's own bookings are returned.
+    const joined = await supabase
+      .from("bookings")
+      .select(
+        `id, port_id, start_time, end_time, status,
+         charging_ports (
+           connector_type, power_kw,
+           charging_stations ( name, address, cities ( name ) )
+         )`
+      )
+      .eq("user_id", user.id)
+      .order("start_time", { ascending: false });
 
-    for (const ownerColumn of OWNER_COLUMNS) {
-      const joined = await supabase
-        .from("bookings")
-        .select(
-          `id, port_id, start_time, end_time, status,
-           charging_ports (
-             connector_type, power_kw,
-             charging_stations ( name, address, cities ( name ) )
-           )`
-        )
-        .eq(ownerColumn, user.id)
-        .order("start_time", { ascending: false });
-
-      if (!joined.error) {
-        return NextResponse.json({
-          success: true,
-          bookings: (joined.data as BookingRow[]).map(normalizeBooking),
-        });
-      }
-
-      lastError = joined.error;
-
-      if (isMissingColumnError(joined.error, ownerColumn)) {
-        continue;
-      }
-
-      // The join failed for another reason: fall back to a plain query and
-      // enrich port/station details with a second query.
-      const plain = await supabase
-        .from("bookings")
-        .select("*")
-        .eq(ownerColumn, user.id)
-        .order("start_time", { ascending: false });
-
-      if (plain.error) {
-        lastError = plain.error;
-        if (isMissingColumnError(plain.error, ownerColumn)) {
-          continue;
-        }
-        break;
-      }
-
-      const rows = plain.data as BookingRow[];
-      const portIds = Array.from(
-        new Set(rows.map((r) => r.port_id).filter((v) => v != null))
-      );
-
-      if (portIds.length > 0) {
-        const ports = await supabase
-          .from("charging_ports")
-          .select(
-            "id, connector_type, power_kw, charging_stations ( name, address, cities ( name ) )"
-          )
-          .in("id", portIds);
-
-        if (!ports.error) {
-          const byId = new Map(
-            (ports.data as BookingRow[]).map((p) => [p.id, p])
-          );
-          for (const row of rows) {
-            row.charging_ports = byId.get(row.port_id as number) ?? null;
-          }
-        }
-      }
-
+    if (!joined.error) {
       return NextResponse.json({
         success: true,
-        bookings: rows.map(normalizeBooking),
+        bookings: (joined.data as BookingRow[]).map(normalizeBooking),
       });
     }
 
-    return NextResponse.json(
-      {
-        success: false,
-        error: lastError?.message ?? "Could not load bookings.",
-      },
-      { status: 500 }
+    // The join failed: fall back to a plain query and enrich
+    // port/station details with a second query.
+    const plain = await supabase
+      .from("bookings")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("start_time", { ascending: false });
+
+    if (plain.error) {
+      return NextResponse.json(
+        { success: false, error: plain.error.message },
+        { status: 500 }
+      );
+    }
+
+    const rows = plain.data as BookingRow[];
+    const portIds = Array.from(
+      new Set(rows.map((r) => r.port_id).filter((v) => v != null))
     );
+
+    if (portIds.length > 0) {
+      const ports = await supabase
+        .from("charging_ports")
+        .select(
+          "id, connector_type, power_kw, charging_stations ( name, address, cities ( name ) )"
+        )
+        .in("id", portIds);
+
+      if (!ports.error) {
+        const byId = new Map(
+          (ports.data as BookingRow[]).map((port) => [port.id, port])
+        );
+        for (const row of rows) {
+          row.charging_ports = byId.get(row.port_id as number) ?? null;
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      bookings: rows.map(normalizeBooking),
+    });
+
   } catch (error) {
     console.error("Bookings GET error:", error);
     return NextResponse.json(
@@ -187,6 +155,20 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: "Invalid booking details." },
         { status: 400 }
+      );
+    }
+
+    // bookings.user_id references profiles.id, so make sure the
+    // customer's profile row exists before creating the booking.
+    const profileReady = await ensureProfile(supabase, user);
+
+    if (!profileReady) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Could not prepare your customer profile. Please try again.",
+        },
+        { status: 500 }
       );
     }
 

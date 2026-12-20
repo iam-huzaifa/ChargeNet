@@ -72,9 +72,16 @@ to pass the table checks and the exclusion constraint
 ### Running the same tests on Supabase
 
 The file `supabase/04_booking_tests.sql` runs the same nine
-checks against the live Supabase database. Open the Supabase SQL
-Editor, paste a real test customer UUID from Authentication >
-Users into the script where marked, and run it. Each test prints
+checks against the live Supabase database. Before running it,
+run `supabase/00_profile_trigger.sql` and
+`supabase/02_views_functions_triggers.sql` once: bookings belong
+to a customer through `bookings.user_id`, which references
+`profiles(id)`, so each test customer needs a profiles row
+(the trigger creates it at signup), and the bookings UPDATE
+policy from script 02 is what lets a customer cancel their own
+booking. Then open the Supabase SQL Editor, paste a real test
+customer UUID from Authentication > Users into the script
+where marked, and run it. Each test prints
 a PASS or FAIL notice. Test bookings are cancelled at the end of
 the script, so no active test booking is left behind; the
 cancelled rows stay in the table as history, the same way real
@@ -87,7 +94,9 @@ two different email accounts, Customer A and Customer B.
 
 1. **Signup:** Open the live link, go to Sign Up, and create
    Customer A. Expected: the account is created (confirm the
-   email first if Supabase asks) and the dashboard opens.
+   email first if Supabase asks) and the dashboard opens. The
+   customer's profile row is created automatically, so their
+   first booking works straight away.
 2. **Station listing:** Open Find Stations. Expected: stations
    from Lahore, Islamabad and Karachi are listed, the city
    filters work, and each card shows ports and price per kWh.

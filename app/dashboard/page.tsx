@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { ensureProfile } from "@/lib/supabase/ensure-profile";
 import LogoutButton from "./logout-button";
 
 export default function DashboardPage() {
@@ -31,6 +32,10 @@ async function DashboardContent() {
   if (!user) {
     redirect("/login");
   }
+
+  // Create the customer's profiles row if it does not exist yet,
+  // so their first booking passes the bookings.user_id foreign key.
+  await ensureProfile(supabase, user);
 
   return (
     <div className="mx-auto max-w-3xl rounded-xl border bg-white p-8">

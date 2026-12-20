@@ -21,7 +21,8 @@ the same design and benchmark on Supabase.
 | charging_stations | id, name, address, latitude, longitude, status, city_id | One row per charging station |
 | charging_ports | id, station_id, connector_type, power_kw, status | One row per physical charging port |
 | tariffs | station_id, price_per_kwh, valid_from, valid_until | Price history of a station |
-| bookings | id, customer (owner), port_id, start_time, end_time, status | One row per booking |
+| profiles | id, full_name, phone, role, created_at | One row per customer (id = Supabase Auth user id) |
+| bookings | id, user_id, port_id, start_time, end_time, status, created_at | One row per booking; user_id references profiles(id) |
 | booking_audit | id, booking_id, old_status, new_status, changed_at | Status history of every booking |
 | charging_sessions | id, booking_id, port_id, started_at, ended_at, energy_kwh, status | Completed charging history (benchmark) |
 | payments | id, booking_id, amount_pkr, method, paid_at, status | Payment history (benchmark) |
@@ -31,7 +32,12 @@ Relationships:
 - One city has many charging stations.
 - One station has many charging ports and many tariffs.
 - One port has many bookings over time.
-- One customer (Supabase Auth user) has many bookings.
+- One customer profile has many bookings. `bookings.user_id`
+  references `profiles(id)`, and the profile id is the
+  Supabase Auth user id. A trigger
+  (`supabase/00_profile_trigger.sql`) creates the profile row
+  at signup, and the app creates it after login as a backup,
+  so a new customer's first booking passes the foreign key.
 - One booking has many audit rows, and its charging session
   and payment reference the booking.
 
@@ -172,12 +178,14 @@ Defined in `supabase/02_views_functions_triggers.sql`:
 - **Trigger `trg_bookings_updated_at`** — refreshes
   `updated_at` on update when that column exists.
 
-Row Level Security policies are included in the same file:
-customers can select, insert and update only their own
-bookings, while the station catalogue (cities, stations,
-ports, tariffs) is publicly readable. The policies are created
-only where RLS is already enabled, and the file explains how
-to enable it deliberately.
+Row Level Security is enabled on every table in the live
+database. Customers can select and update only their own
+bookings (`auth.uid() = user_id`); the live database already
+had the select policy, and script 02 adds the update policy
+that cancellation needs. Booking inserts go through the
+`create_booking()` function, which is SECURITY DEFINER and
+checks the logged-in user itself. The station catalogue
+(cities, stations, ports, tariffs) is publicly readable.
 
 ## 6. Transactions and ACID
 
@@ -285,18 +293,22 @@ same idea a distributed planner uses to skip nodes.
 
 Run the scripts in this order:
 
-1. `supabase/02_views_functions_triggers.sql` — views,
+1. `supabase/00_profile_trigger.sql` — creates each
+   customer's profiles row at signup (needed by the
+   bookings.user_id foreign key) and backfills existing
+   users.
+2. `supabase/02_views_functions_triggers.sql` — views,
    cancel function, audit trigger, RLS policies.
-2. `supabase/03_benchmark_seed.sql` — benchmark tables and
+3. `supabase/03_benchmark_seed.sql` — benchmark tables and
    500,000+ generated rows, with count verification at the
    end.
-3. The EXPLAIN ANALYZE queries in `supabase/01_indexes.sql`
+4. The EXPLAIN ANALYZE queries in `supabase/01_indexes.sql`
    **before** creating indexes (comment out the CREATE INDEX
    part for the first run), to see sequential scans.
-4. `supabase/01_indexes.sql` — create the indexes, then run
+5. `supabase/01_indexes.sql` — create the indexes, then run
    the same EXPLAIN ANALYZE queries again to see index scans
    and lower execution times.
-5. `supabase/04_booking_tests.sql` — the nine booking tests
+6. `supabase/04_booking_tests.sql` — the nine booking tests
    against the live schema (see `docs/TESTING.md`).
 
 Run the benchmark on a test database or locally first. On
