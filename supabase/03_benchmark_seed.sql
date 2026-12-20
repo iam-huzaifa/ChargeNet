@@ -6,21 +6,34 @@
 --   plans and reports can be demonstrated at scale.
 --
 -- What it creates:
---   * charging_sessions and payments tables (benchmark tables
---     for completed charging history; the live booking flow
---     does not depend on them)
 --   * historical bookings with status 'completed' or
---     'cancelled', spread over 2025-2026
+--     'cancelled', spread from January 2024 so every seeded
+--     booking is in the past
 --   * charging sessions and payments linked to those bookings
 --   * one booking_audit row per booking, if the audit trigger
 --     from 02_views_functions_triggers.sql is installed
 --
+-- Live schema note:
+--   The charging_sessions and payments tables already exist
+--   in the live Supabase project (verified 20 December 2026):
+--     charging_sessions(id, booking_id, energy_kwh, total_cost,
+--                       started_at, ended_at)
+--     payments(id, booking_id, amount, method, status,
+--              paid_at, created_at)
+--   There is no port_id or amount_pkr column.
+--   The CREATE TABLE IF NOT EXISTS statements below use these
+--   exact live columns, so the script also runs on a fresh
+--   database. On the live project they simply do nothing,
+--   because the tables are already there.
+--
 -- Default sizes (change the variables in the DO block):
---   bookings 120,000 + sessions 200,000 + payments 60,000
---   + audit rows 120,000 (with trigger) = 500,000 generated
+--   bookings 240,000 + sessions 200,000 + payments 60,000
+--   + audit rows 240,000 (with trigger) = 740,000 generated
 --   rows, plus the rows already in the database.
 --   The largest table (bookings) is above 100,000 rows.
---   For the full local benchmark size, set bookings to 300,000.
+--   Bookings are 240,000 because charging_sessions allows
+--   only one session per booking (unique booking_id), so the
+--   216,000 completed bookings must cover 200,000 sessions.
 --
 -- Safety notes:
 --   * Run 02_views_functions_triggers.sql first so the audit
@@ -28,45 +41,66 @@
 --   * Historical bookings use final states (completed or
 --     cancelled), so the active-booking exclusion constraint
 --     does not block them. They are also non-overlapping by
---     construction: each port gets one-hour bookings in
---     two-hour slots.
+--     construction: each port gets back-to-back one-hour
+--     bookings from 2024-01-01. With 12 ports, 240,000
+--     bookings span about 20,000 hours per port, so the last
+--     seeded booking ends in April 2026.
 --   * Owners are taken from real auth.users rows, round-robin,
 --     so foreign keys to auth.users stay valid. Create a few
---     app users first if auth.users is empty.
+--     app users first if auth.users is empty. Run
+--     00_profile_trigger.sql first so every auth user also has
+--     a profiles row for the bookings.user_id foreign key.
 --   * On Supabase free plans the database size limit is about
---     500 MB. This seed is roughly 150-250 MB with indexes and
---     audit rows. Check the plan limit first, and prefer a
---     direct psql connection over the web SQL Editor, which
---     may time out on long inserts. Running it locally first
---     is the safest option.
+--     500 MB. This seed measured 123 MB in total (tables,
+--     indexes and audit rows) on a local PostgreSQL 16
+--     replica on 20 December 2026, so it fits the free plan.
+--     Prefer a direct psql connection over the web SQL
+--     Editor, which may time out on long inserts. Running it
+--     locally first is the safest option.
+--   * Run this script once. A guard stops a second run so
+--     the history is not inserted twice.
 --   * The generation is deterministic: the same formulas
 --     always produce the same rows.
 -- ============================================================
 
--- Benchmark tables ----------------------------------------------
+-- Benchmark tables (live column definitions) -------------------
+-- On the live project these tables already exist, so these
+-- statements do nothing there. They exist so the script can
+-- also run on a fresh database.
+-- The constraints below match the live project: one session
+-- per booking, sessions must end after they start with
+-- non-negative energy and cost, payment amounts must be
+-- positive, methods are cash/card/simulated and statuses are
+-- pending/successful/failed/refunded.
 create table if not exists charging_sessions (
   id bigint generated always as identity primary key,
-  booking_id bigint not null,
-  port_id int not null,
-  started_at timestamptz not null,
-  ended_at timestamptz not null,
-  energy_kwh numeric(10, 2) not null,
-  status text not null default 'completed'
+  booking_id bigint not null unique,
+  energy_kwh numeric not null default 0 check (energy_kwh >= 0),
+  total_cost numeric not null default 0 check (total_cost >= 0),
+  started_at timestamptz,
+  ended_at timestamptz,
+  check (ended_at > started_at)
 );
 
 create table if not exists payments (
   id bigint generated always as identity primary key,
   booking_id bigint not null,
-  amount_pkr numeric(12, 2) not null,
-  method text not null,
-  paid_at timestamptz not null,
-  status text not null default 'paid'
+  amount numeric not null,
+  method varchar not null,
+  status varchar not null default 'pending',
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint payments_amount_check check (amount > 0),
+  constraint payments_method_check
+    check (method in ('cash', 'card', 'simulated')),
+  constraint payments_status_check
+    check (status in ('pending', 'successful', 'failed', 'refunded'))
 );
 
 create index if not exists idx_sessions_booking
   on charging_sessions (booking_id);
-create index if not exists idx_sessions_port_time
-  on charging_sessions (port_id, started_at);
+create index if not exists idx_sessions_started
+  on charging_sessions (started_at);
 create index if not exists idx_payments_booking
   on payments (booking_id);
 
@@ -100,7 +134,7 @@ end $$;
 do $$
 declare
   -- Change these numbers to scale the benchmark.
-  v_bookings int := 120000;
+  v_bookings int := 240000;
   v_sessions int := 200000;
   v_payments int := 60000;
 
@@ -141,9 +175,10 @@ begin
     raise exception 'auth.users is empty. Create at least one app user before seeding.';
   end if;
 
-  -- Safety check: the seed insert fills owner, port, times and
-  -- status. If bookings has another required column without a
-  -- default, stop and name it instead of failing halfway.
+  -- Safety check: the seed insert fills owner, port, times,
+  -- status and created_at. If bookings has another required
+  -- column without a default, stop and name it instead of
+  -- failing halfway.
   declare
     v_missing text;
   begin
@@ -153,27 +188,44 @@ begin
       and table_name = 'bookings'
       and is_nullable = 'NO'
       and column_default is null
-      and column_name not in ('id', v_owner, 'port_id', 'start_time', 'end_time', 'status');
+      and column_name not in ('id', v_owner, 'port_id', 'start_time', 'end_time', 'status', 'created_at');
 
     if v_missing is not null then
       raise exception 'bookings has required column(s) the seed does not fill: %. Add them to the insert in this script, then re-run.', v_missing;
     end if;
   end;
 
+  -- Double-run guard: the bookings insert has no unique
+  -- conflict target, so running this script twice would
+  -- insert the history twice. The first seeded bookings start
+  -- exactly at 2024-01-01 00:00+05, which real bookings do
+  -- not, so their presence means the seed already ran.
+  if exists (
+    select 1 from bookings
+    where start_time = timestamptz '2024-01-01 00:00:00+05'
+      and status in ('completed', 'cancelled')
+  ) then
+    raise exception 'Benchmark seed already ran (seeded bookings found). Stopping so the history is not inserted twice.';
+  end if;
+
   raise notice 'Seeding % bookings across % ports and % users...',
     v_bookings, v_nports, v_nusers;
 
   -- Historical bookings: port cycles round-robin; each port
-  -- receives one-hour bookings in two-hour slots from
-  -- 2025-01-01, so no two bookings on a port overlap.
+  -- receives back-to-back one-hour bookings from 2024-01-01,
+  -- so no two bookings on a port overlap and every seeded
+  -- booking ends in the past (April 2026 with 12 ports).
+  -- created_at is set to the booking end time, as if the
+  -- booking record was written when the charging finished.
   execute format($sql$
-    insert into bookings (%I, port_id, start_time, end_time, status)
+    insert into bookings (%I, port_id, start_time, end_time, status, created_at)
     select
       $1[1 + (g %% $3)],
       $2[1 + (g %% $4)],
-      timestamptz '2025-01-01 00:00:00+05' + ((g / $4) * interval '2 hours'),
-      timestamptz '2025-01-01 00:00:00+05' + ((g / $4) * interval '2 hours') + interval '1 hour',
-      case when g %% 10 = 0 then 'cancelled' else 'completed' end
+      timestamptz '2024-01-01 00:00:00+05' + ((g / $4) * interval '1 hour'),
+      timestamptz '2024-01-01 00:00:00+05' + ((g / $4) * interval '1 hour') + interval '1 hour',
+      case when g %% 10 = 0 then 'cancelled' else 'completed' end,
+      timestamptz '2024-01-01 00:00:00+05' + ((g / $4) * interval '1 hour') + interval '1 hour'
     from generate_series(1, $5) as g
     on conflict do nothing
   $sql$, v_owner)
@@ -203,26 +255,34 @@ begin
     end if;
 
     -- Charging sessions: cycle through completed bookings.
-    insert into charging_sessions (booking_id, port_id, started_at, ended_at, energy_kwh, status)
+    -- Live columns: started_at/ended_at copy the booking
+    -- times, energy_kwh is a deterministic energy value and
+    -- total_cost is that energy at Rs 60 per kWh.
+    insert into charging_sessions (booking_id, started_at, ended_at, energy_kwh, total_cost)
     select
       b.id,
-      b.port_id,
       b.start_time,
       b.end_time,
       round((10 + (g % 50) * 0.7)::numeric, 2),
-      'completed'
+      round(((10 + (g % 50) * 0.7) * 60)::numeric, 2)
     from generate_series(1, v_sessions) as g
     join tmp_completed_bookings b on b.rn = 1 + (g % v_completed)
     on conflict do nothing;
 
     -- Payments: cycle through completed bookings.
-    insert into payments (booking_id, amount_pkr, method, paid_at, status)
+    -- Live columns: amount in rupees, method cycles through
+    -- card/cash/simulated, paid_at is the booking end time.
+    -- Live check constraints: status must be 'successful'
+    -- for a paid payment, and method must be one of
+    -- cash, card, simulated.
+    insert into payments (booking_id, amount, method, status, paid_at, created_at)
     select
       b.id,
       round((500 + (g % 40) * 25)::numeric, 2),
-      (array['card', 'wallet', 'bank'])[1 + (g % 3)],
+      (array['card', 'cash', 'simulated'])[1 + (g % 3)],
+      'successful',
       b.end_time,
-      'paid'
+      b.end_time
     from generate_series(1, v_payments) as g
     join tmp_completed_bookings b on b.rn = 1 + (g % v_completed)
     on conflict do nothing;

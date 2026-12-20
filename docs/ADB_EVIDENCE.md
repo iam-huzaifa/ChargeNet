@@ -24,8 +24,8 @@ the same design and benchmark on Supabase.
 | profiles | id, full_name, phone, role, created_at | One row per customer (id = Supabase Auth user id) |
 | bookings | id, user_id, port_id, start_time, end_time, status, created_at | One row per booking; user_id references profiles(id) |
 | booking_audit | id, booking_id, old_status, new_status, changed_at | Status history of every booking |
-| charging_sessions | id, booking_id, port_id, started_at, ended_at, energy_kwh, status | Completed charging history (benchmark) |
-| payments | id, booking_id, amount_pkr, method, paid_at, status | Payment history (benchmark) |
+| charging_sessions | id, booking_id, energy_kwh, total_cost, started_at, ended_at | Completed charging history (benchmark) |
+| payments | id, booking_id, amount, method, status, paid_at, created_at | Payment history (benchmark) |
 
 Relationships:
 
@@ -113,11 +113,33 @@ about 20 seconds; the audit trigger added one audit row per
 booking. The finished benchmark database was 202 MB.
 
 The script `supabase/03_benchmark_seed.sql` reproduces this
-seed. Its default size is 120,000 bookings, 200,000 sessions
+seed. Its default size is 240,000 bookings, 200,000 sessions
 and 60,000 payments, plus one audit row per booking when the
 trigger from `02_views_functions_triggers.sql` is installed,
-which gives more than 500,000 generated rows. Owners are taken
-from real `auth.users` rows so foreign keys stay valid.
+which gives 740,000 generated rows. Bookings are 240,000
+because the live database allows only one charging session
+per booking, so the 216,000 completed bookings must cover
+200,000 sessions. Owners are taken from real `auth.users`
+rows so foreign keys stay valid. The script targets the live
+charging_sessions and payments columns (energy_kwh,
+total_cost, started_at, ended_at; amount, method, status,
+paid_at, created_at) and the live check rules: payment
+status `successful`, methods cash, card and simulated, and
+positive amounts. Both tables already exist in the live
+project, so its CREATE TABLE statements only take effect on a
+fresh database. A guard stops the script if it is run twice.
+
+The script was validated on 20 December 2026 on a local
+PostgreSQL 16 replica carrying the same live constraints. It
+produced exactly 240,000 bookings (216,000 completed and
+24,000 cancelled), 200,000 sessions, 60,000 payments and
+240,000 audit rows in 19.0 seconds, and the seeded database
+measured 123 MB. After seeding, the port schedule query used
+a Bitmap Index Scan on `idx_bookings_port_start` (0.239 ms)
+and the customer history query used an Index Scan on
+`idx_bookings_owner_start` (0.037 ms). These are replica
+results; the live Supabase seed run is reported separately
+when it happens.
 
 ## 4. Indexes and query plans
 
@@ -299,9 +321,12 @@ Run the scripts in this order:
    users.
 2. `supabase/02_views_functions_triggers.sql` — views,
    cancel function, audit trigger, RLS policies.
-3. `supabase/03_benchmark_seed.sql` — benchmark tables and
-   500,000+ generated rows, with count verification at the
-   end.
+3. `supabase/03_benchmark_seed.sql` — 740,000 generated rows
+   in bookings, charging_sessions, payments and
+   booking_audit, with count verification at the end. The
+   sessions and payments tables already exist live, so the
+   script creates them only on a fresh database. Run it once;
+   a guard stops a second run.
 4. The EXPLAIN ANALYZE queries in `supabase/01_indexes.sql`
    **before** creating indexes (comment out the CREATE INDEX
    part for the first run), to see sequential scans.
