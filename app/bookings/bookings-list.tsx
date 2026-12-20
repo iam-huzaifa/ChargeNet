@@ -60,6 +60,7 @@ export function BookingsList() {
   const [redirecting, setRedirecting] = useState(false);
   const [message, setMessage] = useState("");
   const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
 
   const [now, setNow] = useState<number | null>(null);
 
@@ -131,11 +132,7 @@ export function BookingsList() {
   }
 
   async function handleCancel(booking: Booking) {
-    const ok = window.confirm(
-      `Cancel booking #${booking.id} at ${booking.station_name ?? "this station"}?`
-    );
-    if (!ok) return;
-
+    setConfirmingId(null);
     setCancellingId(booking.id);
     setMessage("");
     setError("");
@@ -251,17 +248,40 @@ export function BookingsList() {
                   )}
                 </div>
 
-                {canCancel(booking) && (
-                  <button
-                    onClick={() => handleCancel(booking)}
-                    disabled={cancellingId === booking.id}
-                    className="mt-4 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
-                  >
-                    {cancellingId === booking.id
-                      ? "Cancelling..."
-                      : "Cancel booking"}
-                  </button>
-                )}
+                {canCancel(booking) &&
+                  (confirmingId === booking.id ? (
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                      <p className="text-sm font-semibold text-gray-900">
+                        Cancel this booking?
+                      </p>
+                      <button
+                        onClick={() => handleCancel(booking)}
+                        disabled={cancellingId === booking.id}
+                        className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      >
+                        {cancellingId === booking.id
+                          ? "Cancelling..."
+                          : "Yes, cancel"}
+                      </button>
+                      <button
+                        onClick={() => setConfirmingId(null)}
+                        disabled={cancellingId === booking.id}
+                        className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-50"
+                      >
+                        Keep booking
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmingId(booking.id)}
+                      disabled={cancellingId === booking.id}
+                      className="mt-4 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
+                    >
+                      {cancellingId === booking.id
+                        ? "Cancelling..."
+                        : "Cancel booking"}
+                    </button>
+                  ))}
               </div>
             ))}
           </div>
