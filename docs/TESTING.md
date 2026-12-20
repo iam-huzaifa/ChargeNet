@@ -87,6 +87,56 @@ the script, so no active test booking is left behind; the
 cancelled rows stay in the table as history, the same way real
 cancelled bookings do.
 
+### Live Supabase run (20 Dec 2026)
+
+The same script was run against the real Supabase database on
+20 December 2026, after scripts 00, 01 and 02 and with two
+pre-confirmed demo customers. First-run results:
+
+| # | Test case | Live result | Status |
+|---|---|---|---|
+| 1 | Customer A books an available port | Booking created, id 1 | PASS |
+| 2 | Same port, overlapping time | Rejected by the exclusion constraint `no_overlapping_active_bookings` | PASS |
+| 3 | Different port, same time | Booking created, id 3 | PASS |
+| 4 | Back-to-back booking on the same port | Booking created, id 4 | PASS |
+| 5 | Cancelled booking frees its time slot | Owner cancel failed with `permission denied for table bookings` | FAIL (first run) |
+| 6 | Unauthenticated booking attempt | Rejected: User must be logged in | PASS |
+| 7 | Customer B tries to cancel or view A's booking | Blocked with an error; B could not cancel A's booking | PASS |
+| 8 | End time before start time | Rejected: End time must be after start time | PASS |
+| 9 | Booking in the past | Rejected: Booking must start in the future | PASS |
+
+Test 5 found a real setup gap. The bookings UPDATE policy
+existed, but the `authenticated` role did not have the UPDATE
+table grant, so PostgreSQL refused the cancel before the policy
+was checked. A grant lets a role try an operation on a table;
+the RLS policy then limits which rows it can touch. Both are
+needed. Script 02 now adds the missing grants (section 7). The
+cleanup step cancelled the test bookings (none were deleted),
+and the audit trigger logged the test inserts and cancels.
+
+### Re-run after the grant fix (20 December 2026)
+
+The grants were applied live and the same test script was run
+again. All 9 tests passed:
+
+| # | Test case | Re-run result | Status |
+|---|---|---|---|
+| 1 | Customer A books an available port | Booking created, id 5 | PASS |
+| 2 | Same port, overlapping time | Rejected by the exclusion constraint | PASS |
+| 3 | Different port, same time | Booking created, id 7 | PASS |
+| 4 | Back-to-back booking on the same port | Booking created, id 8 | PASS |
+| 5 | Cancelled booking frees its time slot | Owner cancelled booking 8 and rebooked the same slot, new id 9 | PASS |
+| 6 | Unauthenticated booking attempt | Rejected: User must be logged in | PASS |
+| 7 | Customer B tries to cancel or view A's booking | Blocked by RLS: 0 rows updated, booking not visible | PASS |
+| 8 | End time before start time | Rejected: End time must be after start time | PASS |
+| 9 | Booking in the past | Rejected: Booking must start in the future | PASS |
+
+The audit trigger recorded the exact sequence for Test 5:
+booking 8 confirmed -> cancelled (the owner's cancel), then
+booking 9 created for the same slot. Final state after both
+runs: 7 test bookings, all cancelled, none deleted, and 14
+audit rows.
+
 ## Part 2: Live test checklist (deployed application)
 
 Run these steps on the public live link after deployment. Use

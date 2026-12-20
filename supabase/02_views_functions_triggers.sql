@@ -11,6 +11,7 @@
 --   4. Audit table + trigger on bookings
 --   5. updated_at trigger (only if the column exists)
 --   6. RLS owner policies (only if RLS is already enabled)
+--   7. Table grants for the app roles
 --
 -- The bookings owner column is user_id (verified against the
 -- live Supabase schema on 20 December 2026). Run
@@ -222,6 +223,10 @@ end $$;
 --   cities, charging_stations, charging_ports, tariffs:
 --             everyone can read (the station list is public);
 --             writes stay with the service role / dashboard.
+--
+-- Policies only limit rows. Section 7 adds the matching table
+-- grants, without which the role cannot attempt the operation
+-- at all.
 do $$
 declare
   v_rls boolean;
@@ -275,6 +280,31 @@ begin
     end if;
   end loop;
 end $$;
+
+-- 7. Table grants -------------------------------------------------
+-- Grants and RLS policies do two different jobs, and both are
+-- needed. A grant lets a role try an operation on a table at
+-- all (for example, UPDATE on bookings). The RLS policies in
+-- section 6 then limit which rows that role can touch (only
+-- rows where user_id = auth.uid()). A policy without the grant
+-- is not enough: the update is refused with "permission denied
+-- for table bookings" before the policy is even checked. This
+-- was seen live on 20 December 2026, when the owner-cancel test
+-- failed because the authenticated role had the UPDATE policy
+-- but not the UPDATE grant.
+--
+-- Grants are safe to run again: granting a privilege a role
+-- already has changes nothing.
+grant select, insert, update on public.bookings to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select on public.booking_audit to authenticated;
+
+-- The station catalogue is public, so both app roles may read
+-- it. Writes stay with the service role / dashboard.
+grant select on public.cities to anon, authenticated;
+grant select on public.charging_stations to anon, authenticated;
+grant select on public.charging_ports to anon, authenticated;
+grant select on public.tariffs to anon, authenticated;
 
 -- Quick checks ---------------------------------------------------
 select * from station_availability order by city, station_name;
