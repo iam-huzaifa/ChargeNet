@@ -1,6 +1,7 @@
 
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import LogoutButton from "./logout-button";
 
@@ -42,6 +43,27 @@ async function DashboardContent() {
       <p className="mt-2 text-sm text-gray-500">
         {user.email}
       </p>
+
+      <div className="mt-8 grid gap-4 sm:grid-cols-3">
+        <Link
+          href="/book"
+          className="rounded-xl border bg-green-700 p-5 text-center font-semibold text-white"
+        >
+          Book a Charger
+        </Link>
+        <Link
+          href="/bookings"
+          className="rounded-xl border bg-white p-5 text-center font-semibold text-gray-800"
+        >
+          My Bookings
+        </Link>
+        <Link
+          href="/stations"
+          className="rounded-xl border bg-white p-5 text-center font-semibold text-gray-800"
+        >
+          Find Stations
+        </Link>
+      </div>
 
       <div className="mt-6">
         <LogoutButton />

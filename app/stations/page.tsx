@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 type Station = {
   id: number;
@@ -164,6 +165,17 @@ export default function StationsPage() {
                       Rs. {price ?? "Not available"} / kWh
                     </p>
                   </div>
+
+                  <Link
+                    href={`/book?station=${station.id}`}
+                    className={`mt-4 block rounded-lg px-5 py-3 text-center font-semibold text-white ${
+                      availablePorts > 0
+                        ? "bg-green-700"
+                        : "bg-gray-400"
+                    }`}
+                  >
+                    Book a Charger
+                  </Link>
                 </div>
               </div>
             );
