@@ -222,9 +222,58 @@ two different email accounts, Customer A and Customer B.
 If every step behaves as expected, the live application passes
 the same nine booking rules that the database tests proved.
 
-### Live application test results
+### Live application test results (20 December 2026)
 
-The end-to-end run of this checklist on the public link
-(https://chargenet-xi.vercel.app) with the demo accounts is
-recorded here once it has been run. Results are added from
-the real run only; nothing is filled in advance.
+This checklist was run end to end on the public live link
+(https://chargenet-xi.vercel.app) on 20 December 2026, using
+the two demo accounts (Customer A: demo1@chargenet.app,
+Customer B: demo2@chargenet.app) against the real Supabase
+database. All test bookings were made for 21 December 2026
+(Pakistan time). Result: **13 of 13 tests passed.**
+
+| # | Test | Expected result | Actual result | Status |
+|---|---|---|---|---|
+| 1 | Open the live link while logged out | Landing page loads | ChargeNet landing page loaded with Find Stations, Book a Charger and Create account | PASS |
+| 2 | Open Find Stations and use the Lahore filter | 6 stations listed; Lahore filter shows only Lahore stations | 6 stations listed; Lahore filter showed DHA Charging Point and Gulberg EV Hub | PASS |
+| 3 | Open the booking page while logged out | Redirect to the login page | Redirected to /login | PASS |
+| 4 | Log in as Customer A | Dashboard greets the customer by name | Dashboard showed "Welcome, Demo Customer!" | PASS |
+| 5 | Book Gulberg EV Hub, Port 11 (CCS2), 21 Dec 2026, 10:00-11:00 | Booking confirmed with a booking ID | "Booking confirmed!" — Booking ID 1440011 | PASS |
+| 6 | Book the same port again, 10:30-11:30 | Overlap rejected with a clear message | "That port is already booked for this time. Please choose another time or port." | PASS |
+| 7 | Book the same port back-to-back, 11:00-12:00 | Booking succeeds | Booking created, ID 1440013 | PASS |
+| 8 | Open My Bookings as Customer A | Both bookings listed as confirmed | Bookings 1440011 and 1440013 listed with status confirmed | PASS |
+| 9 | Cancel booking 1440013 from My Bookings | Booking cancelled, record kept | "Booking #1440013 cancelled successfully." | PASS |
+| 10 | Rebook the freed slot, 11:00-12:00 | New booking succeeds | Booking created, ID 1440014, confirmed | PASS |
+| 11 | Submit end time before start time | Rejected with a clear message | "End time must be after start time." | PASS |
+| 12 | Customer B isolation: B's bookings page, B books and cancels, B tries to cancel A's booking | B cannot see or cancel A's bookings; B's own booking works | B could not see bookings 1440011 or 1440014; B booked DHA Charging Point Port 1, 21 Dec 2026, 10:00-11:00 (ID 1440016) and cancelled it; B's attempt to cancel A's booking changed 0 rows | PASS |
+| 13 | Log out, then open the dashboard | Redirect to the login page | Logged out; /dashboard redirected to /login | PASS |
+
+Final demo state after the run: Customer A holds two
+confirmed bookings for 21 December 2026 at Gulberg EV Hub,
+Port 11 (CCS2): booking 1440011 (10:00-11:00) and booking
+1440014 (11:00-12:00). They were left in place so the demo
+can be shown with real bookings already present.
+
+Three defects were found during this testing and fixed
+before the passing run:
+
+1. **Missing profiles policies.** The first booking attempt
+   failed with "Could not prepare your customer profile.
+   Please try again." The profiles table had a SELECT policy
+   but no INSERT or UPDATE policy for authenticated users, so
+   the app could not prepare the customer's profile row. The
+   missing own-row INSERT and UPDATE policies were added, and
+   the app was also changed to check for an existing profile
+   before writing one.
+2. **Logged-out pages and greeting.** Before the fix, the
+   booking page loaded its form for logged-out visitors
+   (only the API rejected the booking), and the dashboard
+   greeted the customer by email address instead of name.
+   The booking, My Bookings and dashboard pages now redirect
+   logged-out visitors to /login, and the dashboard greets
+   the customer by profile name.
+3. **Native confirm dialog.** Cancelling a booking first
+   used the browser's built-in confirm dialog, which
+   automated browsing dismissed without cancelling, so the
+   cancel silently did nothing. The cancel action now uses
+   an inline confirmation inside the page, which works the
+   same for every user.

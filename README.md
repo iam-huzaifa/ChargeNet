@@ -14,6 +14,12 @@ with the project submission, not stored in this repository):
 - demo1@chargenet.app
 - demo2@chargenet.app
 
+The demo account demo1@chargenet.app already holds two
+confirmed sample bookings for 21 December 2026 at Gulberg
+EV Hub, Port 11 (CCS2): booking 1440011 (10:00-11:00) and
+booking 1440014 (11:00-12:00), so My Bookings shows real
+data straight after login.
+
 ## Features
 
 - Charging station listing with city filters for Lahore,
