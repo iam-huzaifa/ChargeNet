@@ -1,0 +1,126 @@
+# ChargeNet Testing
+
+This document records the booking tests for ChargeNet. It has two
+parts:
+
+1. Database tests that were run on a local PostgreSQL replica of
+   the ChargeNet database design.
+2. A live test checklist for the deployed application, to run on
+   the public Vercel link with the real Supabase database.
+
+## Part 1: Database tests (local PostgreSQL replica)
+
+The database tests were run on 20 December 2026 on a local
+PostgreSQL 16 database built with the same design as the live
+Supabase database: the same tables, the same
+`no_overlapping_active_bookings` exclusion constraint (btree_gist,
+same port, overlapping time range, active bookings only), and the
+same `create_booking()` rules. A local replica was used so the
+tests could run with hundreds of thousands of rows without
+filling the live demo database.
+
+In these tests, Customer A and Customer B are two different test
+customers. All test bookings use future dates in February 2027.
+
+| # | Test case | Expected result | Actual result | Status |
+|---|---|---|---|---|
+| 1 | A logged-in customer books an available port | Booking is created and a booking id is returned | `create_booking` returned booking id 571183 | PASS |
+| 2 | Same port, overlapping time (10:30-11:30 against 10:00-11:00) | PostgreSQL rejects the booking | Error: conflicting key value violates exclusion constraint `no_overlapping_active_bookings` | PASS |
+| 3 | Different port, same time | Booking is created; only the same port is blocked, not the whole station | `create_booking` returned booking id 571185 | PASS |
+| 4 | Back-to-back booking on the same port (starts exactly when the previous booking ends) | Booking is created, because the range is [start, end) and the end time itself is free | `create_booking` returned booking id 571186 | PASS |
+| 5 | Cancelled booking frees its time slot | After cancellation, another customer can book the same port and time | Cancellation returned `cancelled`; the same slot was booked again as booking id 571187 | PASS |
+| 6 | Unauthenticated booking attempt (no customer) | The booking is rejected | Error: unauthenticated: a logged-in customer is required to create a booking | PASS |
+| 7 | One customer tries to cancel or view another customer's booking | Cancellation is rejected and the booking does not appear in the other customer's list | Error: booking 571183 does not belong to this customer; Customer B's list contained 0 of Customer A's bookings | PASS |
+| 8 | End time before start time | The booking is rejected | Error: end_time must be after start_time | PASS |
+| 9 | Booking in the past | The booking is rejected | Error: past bookings are not allowed | PASS |
+
+Result: **9 of 9 tests passed.**
+
+The audit trigger also recorded the cancellation in Test 5:
+
+```text
+booking 571186: (new) -> confirmed
+booking 571186: confirmed -> cancelled
+```
+
+### Concurrency test
+
+Ten sessions ran `create_booking` at the same time for the same
+port and the same time (port 4, 1 March 2027, 10:00-11:00 PKT),
+each with a different customer.
+
+- Successful bookings: **1** (booking id 571188)
+- Rejected by the exclusion constraint: **9**
+- Other errors: **0**
+- Confirmed bookings for that port and time in the database: **1**
+
+Result: **PASS.** Exactly one booking was created and the other
+nine sessions received a clear error. No double booking was
+stored, and no deadlock occurred.
+
+### ACID test
+
+A booking was inserted inside a transaction and then rolled back.
+The booking count after the rollback was **0**, the same as
+before, so a failed booking leaves no half-written data
+(atomicity). The same booking was then inserted and committed;
+the count after commit was **1** (booking id 571199), so
+committed data stays saved (durability). Both transactions had
+to pass the table checks and the exclusion constraint
+(consistency), and the concurrency test above covers isolation.
+
+### Running the same tests on Supabase
+
+The file `supabase/04_booking_tests.sql` runs the same nine
+checks against the live Supabase database. Open the Supabase SQL
+Editor, paste a real test customer UUID from Authentication >
+Users into the script where marked, and run it. Each test prints
+a PASS or FAIL notice. Test bookings are cancelled at the end of
+the script, so no active test booking is left behind; the
+cancelled rows stay in the table as history, the same way real
+cancelled bookings do.
+
+## Part 2: Live test checklist (deployed application)
+
+Run these steps on the public live link after deployment. Use
+two different email accounts, Customer A and Customer B.
+
+1. **Signup:** Open the live link, go to Sign Up, and create
+   Customer A. Expected: the account is created (confirm the
+   email first if Supabase asks) and the dashboard opens.
+2. **Station listing:** Open Find Stations. Expected: stations
+   from Lahore, Islamabad and Karachi are listed, the city
+   filters work, and each card shows ports and price per kWh.
+3. **Book a charger:** As Customer A, open Book a Charger, pick
+   a station, an available port, tomorrow's date, and
+   10:00-11:00. Submit. Expected: a success message shows the
+   booking ID.
+4. **My Bookings:** Open My Bookings. Expected: the new booking
+   is listed with station name, connector type, date, time and
+   status.
+5. **Overlap rejection:** Book the same port again for
+   10:30-11:30. Expected: an error says the port is already
+   booked for this time. No second booking is created.
+6. **Different port, same time:** Book a different port of the
+   same station for 10:00-11:00. Expected: the booking succeeds.
+7. **Back-to-back booking:** Book the first port for
+   11:00-12:00. Expected: the booking succeeds.
+8. **Cancel and rebook:** Cancel the 11:00-12:00 booking from
+   My Bookings, then book the same port and time again.
+   Expected: the cancelled booking stays listed with status
+   cancelled, and the new booking succeeds.
+9. **Invalid times:** Try end time before start time, then a
+   time in the past. Expected: both are rejected with clear
+   messages.
+10. **Other customer's booking:** Log out, log in as Customer
+    B, and open My Bookings. Expected: Customer A's bookings
+    are not visible, and there is no way to cancel them.
+11. **Logged-out protection:** Log out and open the booking
+    page. Expected: booking requires login, and submitting
+    while logged out is rejected.
+12. **Logout:** Log out from the dashboard. Expected: the app
+    returns to the login page and protected pages ask for
+    login again.
+
+If every step behaves as expected, the live application passes
+the same nine booking rules that the database tests proved.
