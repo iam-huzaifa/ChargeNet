@@ -1,36 +1,158 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ChargeNet — EV Charging Station Discovery and Booking
 
-## Getting Started
+ChargeNet helps EV drivers in Pakistan find charging stations,
+check real port availability, and book a charging slot online.
+It was built as an Advanced Database semester project at
+Bahria University, with the database rules enforced inside
+PostgreSQL itself.
 
-First, run the development server:
+**Live demo:** deployed on Vercel (link shared with the project
+submission).
+
+## Features
+
+- Charging station listing with city filters for Lahore,
+  Islamabad and Karachi
+- Live port availability with connector type (CCS, Type 2,
+  CHAdeMO), power in kW and price per kWh
+- Signup, login, protected dashboard and logout with Supabase
+  Auth
+- Booking form: station, available port, date, start and end
+  time, with Pakistan-time validation
+- Overlap-safe booking: a PostgreSQL exclusion constraint
+  rejects double booking on the same port, even under
+  simultaneous requests
+- My Bookings page showing only the logged-in customer's
+  bookings
+- Booking cancellation that keeps the record as history and
+  frees the time slot
+- Row Level Security so customers can only access their own
+  bookings
+
+## Tech stack
+
+- **Frontend and API:** Next.js 16, TypeScript, Tailwind CSS
+- **Database:** PostgreSQL on Supabase
+- **Authentication:** Supabase Auth
+- **Deployment:** Vercel
+
+## Database design summary
+
+Main tables: `cities`, `charging_stations`, `charging_ports`,
+`tariffs` and `bookings`, plus `booking_audit` for status
+history and benchmark tables `charging_sessions` and
+`payments`. The schema is normalized to 3NF/BCNF: facts such
+as city, connector type and price history are stored once and
+reached through joins.
+
+The key integrity rule is the exclusion constraint
+`no_overlapping_active_bookings` (btree_gist): on the same
+port, active booking time ranges must not overlap. Booking
+creation runs in the PostgreSQL function `create_booking()`,
+which takes the customer identity from the Auth session.
+
+Measured results from the benchmark run (full detail in
+[docs/ADB_EVIDENCE.md](docs/ADB_EVIDENCE.md)):
+
+- 880,045 benchmark records; largest table (bookings) 300,006
+  rows
+- Indexed queries 20.7x, 97.7x and 80.3x faster than
+  sequential scans
+- 9 of 9 booking tests passed
+- Concurrency test: 10 simultaneous bookings for one port and
+  time produced exactly 1 success and 9 clean rejections
+
+## Getting started
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/iam-huzaifa/ChargeNet.git
+cd ChargeNet
+npm install
+```
+
+### 2. Configure environment variables
+
+Copy `.env.example` to `.env.local` and fill in your Supabase
+project values (Supabase dashboard > Project Settings > API):
+
+```bash
+cp .env.example .env.local
+```
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+```
+
+### 3. Set up the database
+
+In the Supabase SQL Editor, run the scripts in this order:
+
+1. `supabase/02_views_functions_triggers.sql` — views, cancel
+   function, audit trigger and RLS policies
+2. `supabase/03_benchmark_seed.sql` — benchmark tables and
+   500,000+ generated records (optional for local testing;
+   check your plan's size limit first)
+3. `supabase/01_indexes.sql` — indexes and EXPLAIN ANALYZE
+   checks
+4. `supabase/04_booking_tests.sql` — the nine booking tests
+
+The base tables (`cities`, `charging_stations`,
+`charging_ports`, `tariffs`, `bookings`), the
+`no_overlapping_active_bookings` exclusion constraint and
+`create_booking()` are part of the project database setup.
+
+### 4. Run the app
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. The page `/api/test-db` confirms
+the Supabase connection by listing the cities.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deployment on Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Import this repository into Vercel (Add New > Project).
+2. Add the two environment variables from `.env.example` in
+   Project Settings > Environment Variables.
+3. Deploy. Vercel builds the Next.js app and serves it on the
+   production URL.
+4. In Supabase, add the Vercel URL to Authentication > URL
+   Configuration so auth redirects return to the live site.
 
-## Learn More
+Every push to the main branch then redeploys automatically.
 
-To learn more about Next.js, take a look at the following resources:
+## Testing
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `docs/TESTING.md` — the nine booking test cases with real
+  results, the concurrency and ACID demos, and a step-by-step
+  live test checklist for the deployed app.
+- `docs/ADB_EVIDENCE.md` — normalization, indexes and query
+  plans, views/functions/triggers, transactions, concurrency,
+  and the fragmentation/replication discussion.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Project structure
 
-## Deploy on Vercel
+```text
+app/
+  page.tsx              Landing page
+  stations/page.tsx     Station listing with city filters
+  book/page.tsx         Booking form
+  bookings/page.tsx     My Bookings with cancel
+  dashboard/page.tsx    Protected customer dashboard
+  login/, signup/       Authentication pages
+  api/stations/         Station listing API
+  api/bookings/         Create booking (POST), my bookings (GET)
+  api/bookings/[id]/    Cancel booking
+  api/test-db/          Database connection check
+lib/supabase/           Browser and server Supabase clients
+supabase/               SQL: indexes, views, seed, tests
+docs/                   Testing and ADB evidence documents
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Team
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Muhammad Huzaifa Ashraf (03-134232-070)
