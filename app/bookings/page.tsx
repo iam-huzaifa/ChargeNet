@@ -56,6 +56,8 @@ export default function MyBookingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [message, setMessage] = useState("");
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
 
   const [now, setNow] = useState<number | null>(null);
 
@@ -117,6 +119,46 @@ export default function MyBookingsPage() {
     };
   }, []);
 
+  function canCancel(booking: Booking): boolean {
+    const s = booking.status.toLowerCase();
+    if (s === "cancelled" || s === "canceled" || s === "completed") {
+      return false;
+    }
+    return now !== null && new Date(booking.start_time).getTime() > now;
+  }
+
+  async function handleCancel(booking: Booking) {
+    const ok = window.confirm(
+      `Cancel booking #${booking.id} at ${booking.station_name ?? "this station"}?`
+    );
+    if (!ok) return;
+
+    setCancellingId(booking.id);
+    setMessage("");
+    setError("");
+    try {
+      const response = await fetch(`/api/bookings/${booking.id}`, {
+        method: "POST",
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Could not cancel this booking.");
+      }
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === booking.id ? { ...b, status: "cancelled" } : b
+        )
+      );
+      setMessage(`Booking #${booking.id} cancelled successfully.`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not cancel this booking."
+      );
+    } finally {
+      setCancellingId(null);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-gray-50 px-6 py-10">
       <div className="mx-auto max-w-3xl">
@@ -134,6 +176,12 @@ export default function MyBookingsPage() {
             Book a Charger
           </Link>
         </div>
+
+        {message && (
+          <p className="mt-6 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+            {message}
+          </p>
+        )}
 
         {loading ? (
           <p className="mt-10 text-gray-600">Loading your bookings...</p>
@@ -209,6 +257,17 @@ export default function MyBookingsPage() {
                   )}
                 </div>
 
+                {canCancel(booking) && (
+                  <button
+                    onClick={() => handleCancel(booking)}
+                    disabled={cancellingId === booking.id}
+                    className="mt-4 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
+                  >
+                    {cancellingId === booking.id
+                      ? "Cancelling..."
+                      : "Cancel booking"}
+                  </button>
+                )}
               </div>
             ))}
           </div>
