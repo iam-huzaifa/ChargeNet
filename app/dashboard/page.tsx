@@ -37,13 +37,27 @@ async function DashboardContent() {
   // so their first booking passes the bookings.user_id foreign key.
   await ensureProfile(supabase, user);
 
+  // Greet the customer by the name on their profile.
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const metadataName = user.user_metadata?.full_name;
+  const displayName =
+    profile?.full_name?.trim() ||
+    (typeof metadataName === "string" && metadataName.trim()
+      ? metadataName.trim()
+      : "") ||
+    user.email?.split("@")[0] ||
+    "Customer";
+
   return (
     <div className="mx-auto max-w-3xl rounded-xl border bg-white p-8">
       <h1 className="text-3xl font-bold">ChargeNet Dashboard</h1>
 
-      <p className="mt-4 text-gray-600">
-        Welcome, {user.user_metadata.full_name || user.email}!
-      </p>
+      <p className="mt-4 text-gray-600">Welcome, {displayName}!</p>
 
       <p className="mt-2 text-sm text-gray-500">
         {user.email}
