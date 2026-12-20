@@ -137,6 +137,44 @@ booking 9 created for the same slot. Final state after both
 runs: 7 test bookings, all cancelled, none deleted, and 14
 audit rows.
 
+### Live benchmark seed verification (20 December 2026)
+
+After the test runs, the benchmark seed
+(`supabase/03_benchmark_seed.sql`) was run on the live
+Supabase database. It was executed in separate guarded steps
+(bookings, sessions, payments, verification) after the web
+SQL Editor resubmitted an earlier single run; the duplicate
+data from that incident was removed first, keeping the 7
+cancelled test bookings and their 14 audit rows.
+
+Verified live counts after seeding:
+
+| Table | Rows |
+|---|---|
+| bookings | 240,007 |
+| booking_audit | 240,014 |
+| charging_sessions | 200,000 |
+| payments | 60,000 |
+| **Generated total** | **740,021** |
+
+Bookings by status: 216,000 completed and 24,007 cancelled
+(24,000 seeded plus the 7 test bookings). The seeded history
+runs from 1 January 2024 to 13 April 2026 (Pakistan time), so
+all seeded bookings are in the past. The database measured
+259 MB.
+
+Query-plan checks on the seeded live database:
+
+- One port's schedule for one week (port 1, 1–8 June 2025):
+  Index Scan using `idx_bookings_start_time`, 168 rows,
+  execution time 0.658 ms.
+- One customer's latest 20 bookings: Index Scan using
+  `idx_bookings_owner_start`, execution time 1.023 ms.
+
+Both queries use index scans on the 240,007-row bookings
+table; neither scans the whole table. Full benchmark detail
+is in `docs/ADB_EVIDENCE.md`.
+
 ## Part 2: Live test checklist (deployed application)
 
 Run these steps on the public live link after deployment. Use
@@ -183,3 +221,10 @@ two different email accounts, Customer A and Customer B.
 
 If every step behaves as expected, the live application passes
 the same nine booking rules that the database tests proved.
+
+### Live application test results
+
+The end-to-end run of this checklist on the public link
+(https://chargenet-xi.vercel.app) with the demo accounts is
+recorded here once it has been run. Results are added from
+the real run only; nothing is filled in advance.

@@ -7,11 +7,13 @@ The database is PostgreSQL on Supabase, and the application is
 deployed on Vercel.
 
 This document records the database design and the measured
-results. The large-scale numbers come from a real benchmark run
-on 20 December 2026 on a local PostgreSQL 16 replica of this
-same schema design, so the live demo database stayed fast for
-booking. The SQL scripts in the `supabase/` folder reproduce
-the same design and benchmark on Supabase.
+results. Two benchmark runs were made on 20 December 2026: a
+large-scale run on a local PostgreSQL 16 replica of this same
+schema design (880,045 rows, used for the before/after index
+comparisons), and the benchmark seed run on the live Supabase
+database itself (740,021 generated rows). Both are reported
+below and labelled clearly. The SQL scripts in the `supabase/`
+folder reproduce the same design and benchmark on Supabase.
 
 ## 1. Schema
 
@@ -90,8 +92,10 @@ rule inside the database instead of trusting application code.
 
 The benchmark generated realistic booking history across the
 stations and ports. Historical bookings use final states
-(completed or cancelled) and non-overlapping two-hour slots
-per port, so the data follows the same rules as real bookings.
+(completed or cancelled) and non-overlapping slots per port
+(two-hour slots in the local replica run; back-to-back
+one-hour slots from 1 January 2024 in the live seed), so the
+data follows the same rules as real bookings.
 
 Real row counts from the benchmark run:
 
@@ -142,8 +146,58 @@ measured 123 MB. After seeding, the port schedule query used
 a Bitmap Index Scan on `idx_bookings_port_start` (0.239 ms)
 and the customer history query used an Index Scan on
 `idx_bookings_owner_start` (0.037 ms). These are replica
-results; the live Supabase seed run is reported separately
-when it happens.
+results; the live Supabase run is reported next.
+
+### Live Supabase run (20 December 2026)
+
+The seed was then run on the live Supabase project
+(`chargenet`) on 20 December 2026. Because the web SQL Editor
+twice resubmitted the script after a connection error (one
+run doubled the data and was cleaned up, the next deadlocked
+and rolled back with no partial data), the final live run was
+split into separate steps — tables, bookings, sessions,
+payments, then verification — each with an advisory lock and
+a 10-minute statement timeout, the same protections now in
+the script. It completed cleanly.
+
+Live row counts after seeding:
+
+| Table | Rows |
+|---|---|
+| bookings | 240,007 |
+| booking_audit | 240,014 |
+| charging_sessions | 200,000 |
+| payments | 60,000 |
+| cities | 3 |
+| charging_stations | 6 |
+| charging_ports | 12 |
+| tariffs | 6 |
+| **Generated total** | **740,021** |
+
+Of the 240,007 bookings, 216,000 are completed and 24,007
+are cancelled (24,000 seeded plus the 7 cancelled bookings
+from the live test runs in `docs/TESTING.md`, which are kept
+as history). The seeded history runs from 1 January 2024,
+00:00 PKT to 13 April 2026, 08:00 PKT, so every seeded
+booking is in the past. The live database measured 259 MB
+after seeding, inside the free-plan limit.
+
+Live query plans after seeding (`EXPLAIN ANALYZE`):
+
+- One port's schedule for one week (port 1, 1–8 June 2025):
+  Index Scan using `idx_bookings_start_time`, 168 rows,
+  execution time **0.658 ms**. The planner chose the
+  start-time index and filtered `port_id` on the returned
+  rows; the plan is still an index scan over a 240,007-row
+  table, with no sequential scan.
+- One customer's latest 20 bookings: Index Scan using
+  `idx_bookings_owner_start`, execution time **1.023 ms**.
+
+So the live database itself now holds 740,021 generated
+records with the largest table (bookings) at 240,007 rows,
+above the 500,000 total and 100,000 largest-table
+requirements, and the demo booking flow runs against this
+same seeded database.
 
 ## 4. Indexes and query plans
 
@@ -368,8 +422,10 @@ succeeded and nine received the exclusion-constraint error.
 Only one confirmed booking was stored.
 
 **Q4. How many records did you generate?**
-880,045 rows in total. The largest table, bookings, had
-300,006 rows. Sessions had 200,000 and payments 60,000.
+880,045 rows in total in the local benchmark run. The largest
+table, bookings, had 300,006 rows. Sessions had 200,000 and
+payments 60,000. The live Supabase database was also seeded:
+740,021 generated rows, with bookings at 240,007 rows.
 
 **Q5. What did indexes change?**
 Queries stopped scanning the whole bookings table. The port

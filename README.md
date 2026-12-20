@@ -6,8 +6,13 @@ It was built as an Advanced Database semester project at
 Bahria University, with the database rules enforced inside
 PostgreSQL itself.
 
-**Live demo:** deployed on Vercel (link shared with the project
-submission).
+**Live demo:** https://chargenet-xi.vercel.app
+
+Demo accounts for trying the live app (passwords are shared
+with the project submission, not stored in this repository):
+
+- demo1@chargenet.app
+- demo2@chargenet.app
 
 ## Features
 
@@ -156,3 +161,5 @@ docs/                   Testing and ADB evidence documents
 ## Team
 
 - Muhammad Huzaifa Ashraf (03-134232-070)
+- Saad Abdullah (03-134232-076)
+- Wahaj Ahmed (03-134232-111)
