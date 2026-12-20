@@ -183,14 +183,7 @@ export default function Home() {
             with <strong>880,045 benchmark records</strong>, indexed
             queries up to <strong>98x faster</strong>, and a concurrency
             test where exactly <strong>1 of 10</strong> simultaneous
-            bookings for the same port succeeded.{" "}
-            <a
-              href="https://github.com/iam-huzaifa/ChargeNet/blob/main/docs/ADB_EVIDENCE.md"
-              className="font-semibold text-green-800 underline hover:text-green-900"
-            >
-              Read the database evidence
-            </a>
-            .
+            bookings for the same port succeeded.
           </p>
         </div>
       </section>
@@ -201,7 +194,7 @@ export default function Home() {
             <span className="font-bold text-green-800">ChargeNet</span> —
             EV charging station discovery and booking
           </p>
-          <p>Advanced Database Semester Project — Bahria University</p>
+          <p>© 2026 ChargeNet. All rights reserved.</p>
         </div>
       </footer>
     </main>

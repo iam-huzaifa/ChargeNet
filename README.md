@@ -75,11 +75,12 @@ Measured results from the benchmark run (full detail in
 
 ## Getting started
 
-### 1. Clone and install
+### 1. Get the code and install
+
+Download or clone the project source code, open the project
+folder, then install the dependencies:
 
 ```bash
-git clone https://github.com/iam-huzaifa/ChargeNet.git
-cd ChargeNet
 npm install
 ```
 
