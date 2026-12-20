@@ -127,7 +127,11 @@ paid_at, created_at) and the live check rules: payment
 status `successful`, methods cash, card and simulated, and
 positive amounts. Both tables already exist in the live
 project, so its CREATE TABLE statements only take effect on a
-fresh database. A guard stops the script if it is run twice.
+fresh database. The script is safe against being submitted
+twice: an advisory lock makes a second concurrent run wait
+and a guard then stops it, and the statement timeout is
+raised to 10 minutes because the web SQL Editor default of
+2 minutes is too short on a slow connection.
 
 The script was validated on 20 December 2026 on a local
 PostgreSQL 16 replica carrying the same live constraints. It
@@ -325,8 +329,13 @@ Run the scripts in this order:
    in bookings, charging_sessions, payments and
    booking_audit, with count verification at the end. The
    sessions and payments tables already exist live, so the
-   script creates them only on a fresh database. Run it once;
-   a guard stops a second run.
+   script creates them only on a fresh database. Run it once:
+   an advisory lock plus a guard stop a duplicate run, and
+   the script raises the statement timeout to 10 minutes
+   because the web SQL Editor default is 2 minutes. If the
+   editor shows a connection error during the run, do not
+   click Run again; the first run may still be finishing on
+   the server, so check the row counts first.
 4. The EXPLAIN ANALYZE queries in `supabase/01_indexes.sql`
    **before** creating indexes (comment out the CREATE INDEX
    part for the first run), to see sequential scans.

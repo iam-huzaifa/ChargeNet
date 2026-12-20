@@ -57,8 +57,16 @@
 --     Prefer a direct psql connection over the web SQL
 --     Editor, which may time out on long inserts. Running it
 --     locally first is the safest option.
---   * Run this script once. A guard stops a second run so
---     the history is not inserted twice.
+--   * Run this script once. An advisory lock makes a second
+--     concurrent run wait, and then a guard stops it, so the
+--     history is not inserted twice even if the script is
+--     submitted two times at the same moment.
+--   * If the web SQL Editor shows a connection error while
+--     this script runs, do not click Run again. The first
+--     run may still be finishing on the server; check the
+--     row counts first. On a slow connection, splitting the
+--     seed into separate bookings, sessions and payments
+--     runs is the fallback.
 --   * The generation is deterministic: the same formulas
 --     always produce the same rows.
 -- ============================================================
@@ -131,6 +139,11 @@ begin
 end $$;
 
 -- Seed -----------------------------------------------------------
+-- The web SQL Editor gives a statement 2 minutes by default,
+-- but this seed can need longer on a slow connection, so the
+-- limit is raised to 10 minutes for this run.
+set statement_timeout = '10min';
+
 do $$
 declare
   -- Change these numbers to scale the benchmark.
@@ -145,6 +158,36 @@ declare
   v_nusers int;
   v_started timestamptz := clock_timestamp();
 begin
+  -- Keep the 10-minute statement timeout for the rest of
+  -- this transaction. The SET just above this DO block is
+  -- what gives this block itself its 10 minutes, because a
+  -- statement's timeout timer starts when the statement
+  -- starts; changing the setting here alone would be too
+  -- late for the block already running.
+  perform set_config('statement_timeout', '10min', true);
+
+  -- Only one seed run may work at a time. If this script is
+  -- submitted twice at the same moment, the second run waits
+  -- here instead of inserting the same rows in parallel
+  -- (parallel inserts can deadlock on the sessions table).
+  -- When the first run finishes, the guard below stops the
+  -- second run. The lock is released automatically when the
+  -- transaction ends.
+  perform pg_advisory_xact_lock(424242);
+
+  -- Double-run guard: the bookings insert has no unique
+  -- conflict target, so running this script twice would
+  -- insert the history twice. The first seeded bookings start
+  -- exactly at 2024-01-01 00:00+05, which real bookings do
+  -- not, so their presence means the seed already ran.
+  if exists (
+    select 1 from bookings
+    where start_time = timestamptz '2024-01-01 00:00:00+05'
+      and status in ('completed', 'cancelled')
+  ) then
+    raise exception 'Benchmark seed already ran (seeded bookings found). Stopping so the history is not inserted twice.';
+  end if;
+
   -- Detect the bookings owner column.
   select column_name into v_owner
   from information_schema.columns
@@ -194,19 +237,6 @@ begin
       raise exception 'bookings has required column(s) the seed does not fill: %. Add them to the insert in this script, then re-run.', v_missing;
     end if;
   end;
-
-  -- Double-run guard: the bookings insert has no unique
-  -- conflict target, so running this script twice would
-  -- insert the history twice. The first seeded bookings start
-  -- exactly at 2024-01-01 00:00+05, which real bookings do
-  -- not, so their presence means the seed already ran.
-  if exists (
-    select 1 from bookings
-    where start_time = timestamptz '2024-01-01 00:00:00+05'
-      and status in ('completed', 'cancelled')
-  ) then
-    raise exception 'Benchmark seed already ran (seeded bookings found). Stopping so the history is not inserted twice.';
-  end if;
 
   raise notice 'Seeding % bookings across % ports and % users...',
     v_bookings, v_nports, v_nusers;
