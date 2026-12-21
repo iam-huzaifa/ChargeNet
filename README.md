@@ -165,8 +165,3 @@ supabase/               SQL: indexes, views, seed, tests
 docs/                   Testing and ADB evidence documents
 ```
 
-## Team
-
-- Muhammad Huzaifa Ashraf (03-134232-070)
-- Saad Abdullah (03-134232-076)
-- Wahaj Ahmed (03-134232-111)
