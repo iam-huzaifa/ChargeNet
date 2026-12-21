@@ -268,7 +268,7 @@ export function BookForm() {
               </p>
             )}
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link
+              <Link prefetch={false}
                 href="/bookings"
                 className="rounded-lg bg-green-700 px-5 py-3 font-semibold text-white"
               >
@@ -446,7 +446,7 @@ export function BookForm() {
             Browse stations
           </Link>{" "}
           ·{" "}
-          <Link href="/bookings" className="font-semibold text-green-700">
+          <Link prefetch={false} href="/bookings" className="font-semibold text-green-700">
             My Bookings
           </Link>
         </p>

@@ -16,11 +16,16 @@ export default function BookPage() {
 async function BookContent() {
   const supabase = await createClient();
 
+  // The proxy has already refreshed and validated the session for
+  // this request, so a cookie-based session check is enough here.
+  // A second network call (getUser) could fail transiently and
+  // bounce a signed-in customer to /login. The booking API still
+  // verifies the user with getUser() before creating anything.
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    data: { session },
+  } = await supabase.auth.getSession();
 
-  if (!user) {
+  if (!session) {
     redirect("/login");
   }
 

@@ -166,7 +166,7 @@ export default function StationsPage() {
                     </p>
                   </div>
 
-                  <Link
+                  <Link prefetch={false}
                     href={`/book?station=${station.id}`}
                     className={`mt-4 block rounded-lg px-5 py-3 text-center font-semibold text-white ${
                       availablePorts > 0

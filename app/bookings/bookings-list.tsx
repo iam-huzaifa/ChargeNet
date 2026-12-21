@@ -169,7 +169,7 @@ export function BookingsList() {
               Your charging bookings, newest first.
             </p>
           </div>
-          <Link
+          <Link prefetch={false}
             href="/book"
             className="rounded-lg bg-green-700 px-5 py-3 font-semibold text-white"
           >
@@ -203,7 +203,7 @@ export function BookingsList() {
             <p className="mt-2 text-gray-600">
               Book your first charger and it will appear here.
             </p>
-            <Link
+            <Link prefetch={false}
               href="/book"
               className="mt-5 inline-block rounded-lg bg-green-700 px-5 py-3 font-semibold text-white"
             >

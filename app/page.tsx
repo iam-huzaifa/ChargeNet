@@ -63,10 +63,10 @@ export default function Home() {
             <Link href="/stations" className="text-gray-700 hover:text-green-800">
               Stations
             </Link>
-            <Link href="/book" className="text-gray-700 hover:text-green-800">
+            <Link prefetch={false} href="/book" className="text-gray-700 hover:text-green-800">
               Book
             </Link>
-            <Link href="/bookings" className="text-gray-700 hover:text-green-800">
+            <Link prefetch={false} href="/bookings" className="text-gray-700 hover:text-green-800">
               My Bookings
             </Link>
             <Link
@@ -98,7 +98,7 @@ export default function Home() {
           >
             Find Stations
           </Link>
-          <Link
+          <Link prefetch={false}
             href="/book"
             className="rounded-lg bg-green-700 px-6 py-3 font-semibold text-white hover:bg-green-800"
           >

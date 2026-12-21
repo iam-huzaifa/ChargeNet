@@ -27,11 +27,17 @@ function DashboardFallback() {
 async function DashboardContent() {
   const supabase = await createClient();
 
-  const { data: { user } } = await supabase.auth.getUser();
+  // The proxy has already refreshed and validated the session for
+  // this request, so read the user from the session cookie instead
+  // of making a second network call (getUser) that could fail
+  // transiently and bounce a signed-in customer to /login.
+  const { data: { session } } = await supabase.auth.getSession();
 
-  if (!user) {
+  if (!session) {
     redirect("/login");
   }
+
+  const user = session.user;
 
   // Create the customer's profiles row if it does not exist yet,
   // so their first booking passes the bookings.user_id foreign key.
@@ -64,13 +70,13 @@ async function DashboardContent() {
       </p>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        <Link
+        <Link prefetch={false}
           href="/book"
           className="rounded-xl border bg-green-700 p-5 text-center font-semibold text-white"
         >
           Book a Charger
         </Link>
-        <Link
+        <Link prefetch={false}
           href="/bookings"
           className="rounded-xl border bg-white p-5 text-center font-semibold text-gray-800"
         >
